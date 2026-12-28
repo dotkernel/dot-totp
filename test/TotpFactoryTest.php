@@ -5,57 +5,58 @@ declare(strict_types=1);
 namespace DotTest\Totp;
 
 use Dot\Totp\TotpFactory;
-use PHPUnit\Framework\MockObject\Exception;
+use DotTest\Totp\TestData\ArrayContainer;
+use InvalidArgumentException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerExceptionInterface;
-use Psr\Container\ContainerInterface;
 use Psr\Container\NotFoundExceptionInterface;
 
 final class TotpFactoryTest extends TestCase
 {
     /**
+     * @param array<string, mixed> $config
      * @throws ContainerExceptionInterface
      * @throws NotFoundExceptionInterface
-     * @throws Exception
      */
-    public function testInvokeReturnsTotpWithConfig(): void
+    #[DataProvider('validConfigProvider')]
+    public function testInvokeReadsEachOption(array $config, int $period, int $digits, string $algorithm): void
     {
-        $config = [
-            'dot_totp' => [
-                'options' => [
-                    'period'    => 60,
-                    'digits'    => 8,
-                    'algorithm' => 'test',
-                ],
-            ],
+        $totp = (new TotpFactory())(new ArrayContainer(['config' => $config]));
+
+        $this->assertSame($period, $totp->getPeriod());
+        $this->assertSame($digits, $totp->getDigits());
+        $this->assertSame($algorithm, $totp->getAlgorithm());
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>, int, int, string}>
+     */
+    public static function validConfigProvider(): iterable
+    {
+        yield 'no configuration' => [[], 30, 6, 'sha1'];
+        yield 'no options' => [['dot_totp' => []], 30, 6, 'sha1'];
+        yield 'only period' => [['dot_totp' => ['options' => ['period' => 60]]], 60, 6, 'sha1'];
+        yield 'only digits' => [['dot_totp' => ['options' => ['digits' => 8]]], 30, 8, 'sha1'];
+        yield 'only algorithm' => [['dot_totp' => ['options' => ['algorithm' => 'sha256']]], 30, 6, 'sha256'];
+        yield 'all options' => [
+            ['dot_totp' => ['options' => ['period' => 60, 'digits' => 8, 'algorithm' => 'sha512']]],
+            60,
+            8,
+            'sha512',
         ];
-
-        $container = $this->createMock(ContainerInterface::class);
-        $container->method('get')->with('config')->willReturn($config);
-
-        $factory = new TotpFactory();
-        $totp    = $factory($container);
-
-        $this->assertSame(60, $totp->getPeriod());
-        $this->assertSame(8, $totp->getDigits());
-        $this->assertSame('test', $totp->getAlgorithm());
     }
 
     /**
      * @throws ContainerExceptionInterface
      * @throws NotFoundExceptionInterface
-     * @throws Exception
      */
-    public function testInvokeReturnsTotpWithDefaults(): void
+    public function testInvokeRejectsPeriodThatIsNotNumeric(): void
     {
-        $container = $this->createMock(ContainerInterface::class);
-        $container->method('get')->with('config')->willReturn([]);
+        $container = new ArrayContainer(['config' => ['dot_totp' => ['options' => ['period' => 'abc']]]]);
 
-        $factory = new TotpFactory();
-        $totp    = $factory($container);
+        $this->expectException(InvalidArgumentException::class);
 
-        $this->assertSame(30, $totp->getPeriod());
-        $this->assertSame(6, $totp->getDigits());
-        $this->assertSame('sha1', $totp->getAlgorithm());
+        (new TotpFactory())($container);
     }
 }

@@ -1,7 +1,7 @@
 {
     "name": "dotkernel/dot-totp",
     "type": "library",
-    "description": "DotKernel TOTP authorization component",
+    "description": "Dotkernel TOTP authentication component",
     "license": "MIT",
     "homepage": "https://github.com/dotkernel/dot-totp",
     "keywords": [
@@ -45,10 +45,12 @@
         }
     },
     "scripts": {
+        "architecture": "structarmed analyse",
         "check": [
             "@cs-check",
             "@test",
-            "@static-analysis"
+            "@static-analysis",
+            "@architecture"
         ],
         "cs-check": "phpcs",
         "cs-fix": "phpcbf",

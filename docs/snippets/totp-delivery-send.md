@@ -1,12 +1,17 @@
 ```php
 $resendInterval = 60;
+$secret         = $user->getTotpSecret();
+
+if ($secret === null) {
+    return $this->error('Two-factor authentication is not enabled.');
+}
 
 if (! $user->canResendTotpCode($resendInterval)) {
     // 429, with Retry-After: $user->getTotpResendRetryAfter($resendInterval)
     return $this->tooManyRequests($user->getTotpResendRetryAfter($resendInterval));
 }
 
-$code = $totp->getCode((string) $user->getTotpSecret());
+$code = $totp->getCode($secret);
 
 $user->markTotpCodeSent();
 $entityManager->flush();

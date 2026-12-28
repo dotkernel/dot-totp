@@ -21,6 +21,17 @@ return [
 ```
 
 The values above are the defaults, and each key is read independently, so a file that sets only `period` keeps the other two.
+
+| Option | Valid values |
+| --- | --- |
+| `period` | 1 or more |
+| `digits` | 1 or more. Use 6 to 8, because RFC 4226 requires at least 6 |
+| `algorithm` | An algorithm from `hash_hmac_algos()` with a digest of at least 20 bytes. RFC 6238 uses `sha1`, `sha256` and `sha512` |
+
+An invalid value throws an `InvalidArgumentException` when the container creates `Totp`.
+
+> Some authenticator apps may support only the default values. Test the apps that your users have before you change an option.
+
 All three are written into the provisioning URI, so an authenticator app configures itself from them when it scans the QR code.
 
 > Changing any of the three after users have enrolled invalidates every existing enrolment, because the app on the user's device keeps the values it scanned.
