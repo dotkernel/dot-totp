@@ -5,7 +5,7 @@
         <meta http-equiv="X-UA-Compatible" content="IE=edge">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         
-        <meta name="description" content="DotKernel TOTP authorization component">
+        <meta name="description" content="Dotkernel TOTP authentication component">
         
         
 
@@ -347,27 +347,28 @@
 </thead>
 <tbody>
 <tr>
-<td>1.0</td>
+<td>1.x</td>
 <td><code>&gt;=1.0.0</code></td>
 <td>1 || 2</td>
 <td><code>endroid/qr-code</code></td>
-<td><img alt="OSS Lifecycle" src="https://img.shields.io/osslifecycle?file_url=https%3A%2F%2Fgithub.com%2Fdotkernel%2Fdot-totp%2Fblob%2F1.0%2FOSSMETADATA" /></td>
-<td><img alt="PHP from Packagist (specify version)" src="https://img.shields.io/packagist/php-v/dotkernel/dot-totp/1.0.0" /></td>
+<td><img alt="OSS Lifecycle" src="https://img.shields.io/osslifecycle?file_url=https%3A%2F%2Fgithub.com%2Fdotkernel%2Fdot-totp%2Fblob%2F1.x%2FOSSMETADATA" /></td>
+<td><img alt="PHP from Packagist (specify version)" src="https://img.shields.io/packagist/php-v/dotkernel/dot-totp/1.2.0" /></td>
 </tr>
 </tbody>
 </table></div>
 <h2 id="badges">Badges</h2>
 <p><img alt="OSS Lifecycle" src="https://img.shields.io/osslifecycle/dotkernel/dot-totp" />
-<img alt="PHP from Packagist (specify version)" src="https://img.shields.io/packagist/php-v/dotkernel/dot-totp/1.0.0" /></p>
+<img alt="PHP from Packagist (specify version)" src="https://img.shields.io/packagist/php-v/dotkernel/dot-totp/1.2.0" /></p>
 <p><a href="https://github.com/dotkernel/dot-totp/issues"><img alt="GitHub issues" src="https://img.shields.io/github/issues/dotkernel/dot-totp" /></a>
 <a href="https://github.com/dotkernel/dot-totp/network"><img alt="GitHub forks" src="https://img.shields.io/github/forks/dotkernel/dot-totp" /></a>
 <a href="https://github.com/dotkernel/dot-totp/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/dotkernel/dot-totp" /></a>
-<a href="https://github.com/dotkernel/dot-totp/blob/1.0/LICENSE.md"><img alt="GitHub license" src="https://img.shields.io/github/license/dotkernel/dot-totp" /></a></p>
+<a href="https://github.com/dotkernel/dot-totp/blob/1.x/LICENSE.md"><img alt="GitHub license" src="https://img.shields.io/github/license/dotkernel/dot-totp" /></a></p>
 <p><a href="https://github.com/dotkernel/dot-totp/actions/workflows/continuous-integration.yml"><img alt="Build Static" src="https://github.com/dotkernel/dot-totp/actions/workflows/continuous-integration.yml/badge.svg?branch=1.x" /></a>
 <a href="https://codecov.io/gh/dotkernel/dot-totp"><img alt="codecov" src="https://codecov.io/gh/dotkernel/dot-totp/graph/badge.svg?token=R5PopWHvRu" /></a>
 <a href="https://github.com/dotkernel/dot-totp/actions/workflows/static-analysis.yml"><img alt="PHPStan" src="https://github.com/dotkernel/dot-totp/actions/workflows/static-analysis.yml/badge.svg?branch=1.x" /></a></p>
 <h2 id="extra-features">Extra features</h2>
 <p>One implementation serves all three delivery methods - authenticator app, email and SMS - because the server can always derive the code it expects.</p>
+<p><code>findTimeStep()</code> identifies the time step of a code, so that the application can reject a code that was already used.</p>
 <p>The component also issues single-use recovery codes, and renders the enrolment QR code as inline SVG, so no image file has to be written or served.</p>
 
 

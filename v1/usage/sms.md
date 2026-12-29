@@ -23,9 +23,11 @@ Add the following trait to the entity that authenticates:
 SMS has nothing to scan, so enrolment is one call with a secret the user never sees:
 
 ```php
-$user->enableTotp($totp->generateSecretBase32(), User::TOTP_METHOD_SMS);
+$user->enableTotp($totp->generateSecretBase32(32), User::TOTP_METHOD_SMS);
 $entityManager->flush();
 ```
+
+--8<-- "totp-secret-length.md"
 
 Send only to a phone number the user has already verified.
 

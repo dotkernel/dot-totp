@@ -5,7 +5,7 @@
         <meta http-equiv="X-UA-Compatible" content="IE=edge">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         
-        <meta name="description" content="DotKernel TOTP authorization component">
+        <meta name="description" content="Dotkernel TOTP authentication component">
         
         
 
@@ -373,6 +373,9 @@ Widening <code>verifyCode()</code>'s <code>$window</code> is how its lifetime is
 </blockquote>
 <h2 id="security-notes">Security notes</h2>
 <ul>
+<li>Limit the attempts for all three methods, not only for delivered codes. RFC 4226 recommends it in section 7.3.</li>
+<li>Accept each code only once. A delivered code needs a secret rotation, and an app code needs <a href="../usage/app/#verifying-a-code"><code>findTimeStep()</code></a>.</li>
+<li>Refuse a user without a secret. <code>verifyCode()</code> returns <code>false</code> for an empty secret, and <code>getCode()</code> throws an exception.</li>
 <li>Never log a code, a secret or a provisioning URI - the URI carries the secret in its query string.</li>
 <li>Keep the secret out of the database until an app user has confirmed a code derived from it.</li>
 <li>Send only to an address or phone number the user has already verified.</li>

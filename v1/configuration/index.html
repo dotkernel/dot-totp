@@ -5,7 +5,7 @@
         <meta http-equiv="X-UA-Compatible" content="IE=edge">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         
-        <meta name="description" content="DotKernel TOTP authorization component">
+        <meta name="description" content="Dotkernel TOTP authentication component">
         
         
 
@@ -344,8 +344,34 @@ This registers <code>Dot\Totp\Totp::class</code>, built by <code>Dot\Totp\TotpFa
         ],
     ],
 ];</code></pre>
-<p>The values above are the defaults, and each key is read independently, so a file that sets only <code>period</code> keeps the other two.
-All three are written into the provisioning URI, so an authenticator app configures itself from them when it scans the QR code.</p>
+<p>The values above are the defaults, and each key is read independently, so a file that sets only <code>period</code> keeps the other two.</p>
+<div class="table-responsive"><table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Valid values</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>period</code></td>
+<td>1 or more</td>
+</tr>
+<tr>
+<td><code>digits</code></td>
+<td>1 or more. Use 6 to 8, because RFC 4226 requires at least 6</td>
+</tr>
+<tr>
+<td><code>algorithm</code></td>
+<td>An algorithm from <code>hash_hmac_algos()</code> with a digest of at least 20 bytes. RFC 6238 uses <code>sha1</code>, <code>sha256</code> and <code>sha512</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>An invalid value throws an <code>InvalidArgumentException</code> when the container creates <code>Totp</code>.</p>
+<blockquote>
+<p>Some authenticator apps may support only the default values. Test the apps that your users have before you change an option.</p>
+</blockquote>
+<p>All three are written into the provisioning URI, so an authenticator app configures itself from them when it scans the QR code.</p>
 <blockquote>
 <p>Changing any of the three after users have enrolled invalidates every existing enrolment, because the app on the user's device keeps the values it scanned.</p>
 </blockquote>

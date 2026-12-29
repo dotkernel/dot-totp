@@ -5,7 +5,7 @@
         <meta http-equiv="X-UA-Compatible" content="IE=edge">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         
-        <meta name="description" content="DotKernel TOTP authorization component">
+        <meta name="description" content="Dotkernel TOTP authentication component">
         
         
 
@@ -416,15 +416,20 @@ trait TotpTrait
     #[ORM\Column(name: 'totp_attempts', type: 'smallint', options: ['default' =&gt; 0])]
     protected int $totpAttempts = 0;
 
+    /** The time step of the last accepted code */
+    #[ORM\Column(name: 'totp_last_step', type: 'integer', nullable: true)]
+    protected ?int $totpLastStep = null;
+
     /** @var array&lt;int, string&gt;|null */
     #[ORM\Column(name: 'totp_recovery_codes', type: 'json', nullable: true)]
     protected ?array $totpRecoveryCodes = null;
 
     public function enableTotp(string $secret, string $method = self::TOTP_METHOD_APP): self
     {
-        $this-&gt;totpSecret  = $secret;
-        $this-&gt;totpEnabled = true;
-        $this-&gt;totpMethod  = $method;
+        $this-&gt;totpSecret   = $secret;
+        $this-&gt;totpEnabled  = true;
+        $this-&gt;totpMethod   = $method;
+        $this-&gt;totpLastStep = null;
 
         return $this;
     }
@@ -436,6 +441,7 @@ trait TotpTrait
         $this-&gt;totpMethod        = self::TOTP_METHOD_APP;
         $this-&gt;totpCodeSentAt    = null;
         $this-&gt;totpAttempts      = 0;
+        $this-&gt;totpLastStep      = null;
         $this-&gt;totpRecoveryCodes = null;
 
         return $this;
@@ -453,7 +459,8 @@ trait TotpTrait
 
     public function rotateTotpSecret(string $secret): self
     {
-        $this-&gt;totpSecret = $secret;
+        $this-&gt;totpSecret   = $secret;
+        $this-&gt;totpLastStep = null;
 
         return $this;
     }
@@ -505,6 +512,20 @@ trait TotpTrait
     }
 
     /**
+     * Return false when the code from this time step, or from a later one, was already used.
+     */
+    public function acceptTotpStep(int $step): bool
+    {
+        if ($this-&gt;totpLastStep !== null &amp;&amp; $step &lt;= $this-&gt;totpLastStep) {
+            return false;
+        }
+
+        $this-&gt;totpLastStep = $step;
+
+        return true;
+    }
+
+    /**
      * @return array&lt;int, string&gt;
      */
     public function getTotpRecoveryCodes(): array
@@ -551,6 +572,10 @@ trait TotpTrait
 <td>Wrong guesses made against the code in flight.</td>
 </tr>
 <tr>
+<td><code>totp_last_step</code></td>
+<td>The time step of the last accepted code. Only the <code>app</code> method uses it.</td>
+</tr>
+<tr>
 <td><code>totp_recovery_codes</code></td>
 <td>Hashes of the codes not yet used.</td>
 </tr>
@@ -563,25 +588,32 @@ class User
 }</code></pre>
 <p>The <code>totp_*</code> columns carry defaults so the <code>ALTER TABLE</code> succeeds on a populated table.
 Then generate a migration:</p>
-<pre class="highlight"><code class="language-shell">php bin/doctrine migrations:diff</code></pre>
+<pre class="highlight"><code class="language-shell">php ./vendor/bin/doctrine-migrations diff</code></pre>
 <blockquote>
 <p>The method constants live on the trait, and PHP requires reading them through the class that uses it - <code>User::TOTP_METHOD_EMAIL</code>, not <code>TotpTrait::TOTP_METHOD_EMAIL</code>.</p>
 </blockquote>
 <h2 id="enrolling-a-user">Enrolling a user</h2>
 <p>Email has nothing to scan, so enrolment is one call with a secret the user never sees:</p>
-<pre class="highlight"><code class="language-php">$user-&gt;enableTotp($totp-&gt;generateSecretBase32(), User::TOTP_METHOD_EMAIL);
+<pre class="highlight"><code class="language-php">$user-&gt;enableTotp($totp-&gt;generateSecretBase32(32), User::TOTP_METHOD_EMAIL);
 $entityManager-&gt;flush();</code></pre>
+<p>Pass 32 to <code>generateSecretBase32()</code>. Each Base32 character holds 5 bits, so 32 characters give the 160 bits that RFC 4226 recommends.
+The default of 16 characters gives only 80 bits, which is less than the minimum of 128 bits in that RFC. Existing secrets continue to work.</p>
 <p>Send only to an address the user has already verified.</p>
 <h2 id="sending-a-code">Sending a code</h2>
 <p>Check the cooldown, derive the code with <code>getCode()</code> and stamp the send:</p>
 <pre class="highlight"><code class="language-php">$resendInterval = 60;
+$secret         = $user-&gt;getTotpSecret();
+
+if ($secret === null) {
+    return $this-&gt;error('Two-factor authentication is not enabled.');
+}
 
 if (! $user-&gt;canResendTotpCode($resendInterval)) {
     // 429, with Retry-After: $user-&gt;getTotpResendRetryAfter($resendInterval)
     return $this-&gt;tooManyRequests($user-&gt;getTotpResendRetryAfter($resendInterval));
 }
 
-$code = $totp-&gt;getCode((string) $user-&gt;getTotpSecret());
+$code = $totp-&gt;getCode($secret);
 
 $user-&gt;markTotpCodeSent();
 $entityManager-&gt;flush();</code></pre>
@@ -596,13 +628,14 @@ $entityManager-&gt;flush();</code></pre>
 <h2 id="verifying-a-code">Verifying a code</h2>
 <p>A delivered code has to survive a mail queue or an SMS carrier, so it needs a wider window, an attempt limit, and a rotation once accepted:</p>
 <pre class="highlight"><code class="language-php">$maxAttempts = 3;
+$secret      = $user-&gt;getTotpSecret();
 
 if (! $user-&gt;hasTotpAttemptsLeft($maxAttempts)) {
     return $this-&gt;error('Too many attempts. Request a new code.');
 }
 
 // 30s period, window 5: 11 steps of 30s, so the code lives about five and a half minutes
-if (! $totp-&gt;verifyCode((string) $user-&gt;getTotpSecret(), $submittedCode, window: 5)) {
+if ($secret === null || ! $totp-&gt;verifyCode($secret, $submittedCode, window: 5)) {
     $user-&gt;registerFailedTotpAttempt();
     $entityManager-&gt;flush();
 
@@ -610,19 +643,20 @@ if (! $totp-&gt;verifyCode((string) $user-&gt;getTotpSecret(), $submittedCode, w
 }
 
 // Accepted: rotate the secret so this code cannot be used again.
-$user-&gt;rotateTotpSecret($totp-&gt;generateSecretBase32());
+$user-&gt;rotateTotpSecret($totp-&gt;generateSecretBase32(32));
 $entityManager-&gt;flush();</code></pre>
 <p><code>verifyCode()</code> accepts <code>$window</code> steps either side of now, so a code stays valid for <code>(2 * $window + 1) * period</code> seconds - half of that before the moment it was derived, half after.
 Pick <code>$window</code> from how long you are prepared to let a code live, <code>(lifetime / period - 1) / 2</code>, not from how long delivery usually takes.
 A number that only just covers a fast send will reject legitimate users the first time delivery backs up.</p>
 <blockquote>
+<p>Parallel requests can read the same attempt counter and exceed the limit. In production, check and increment the counter in one atomic database update before you verify the code.</p>
 <p>Why the wider window needs the other two lines is explained in <a href="../../methods/">Methods</a>.</p>
 </blockquote>
 <h2 id="recovery-codes">Recovery codes</h2>
 <p>A user who loses access to the mailbox needs another way in.</p>
 <p>Generate the codes once, show them once, and store only their hashes:</p>
 <pre class="highlight"><code class="language-php">$codes = $totp-&gt;generateRecoveryCodes();
-// ['A2C4E-6GH8J', 'K3M5P-7QR9S', ...]
+// ['A2C4E-6GH7J', 'K3M5P-7QR2S', ...]
 
 $user-&gt;setTotpRecoveryCodes($totp-&gt;hashRecoveryCodes($codes));
 $entityManager-&gt;flush();
@@ -637,6 +671,8 @@ if (! $totp-&gt;validateRecoveryCode($submittedCode, $hashedCodes)) {
 
 $user-&gt;setTotpRecoveryCodes($hashedCodes);
 $entityManager-&gt;flush();</code></pre>
+<p>The input can have lowercase letters and outer spaces, but it must contain the separator.
+Rate limit this check in the same way as the check of a code. Each attempt is compared with every stored hash.</p>
 <h2 id="other-methods">Other methods</h2>
 <p><a href="../app/">App</a> and <a href="../sms/">SMS</a> cover the other two methods. <a href="../../methods/">Methods</a> compares all three.</p>
 

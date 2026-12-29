@@ -5,7 +5,7 @@
         <meta http-equiv="X-UA-Compatible" content="IE=edge">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         
-        <meta name="description" content="DotKernel TOTP authorization component">
+        <meta name="description" content="Dotkernel TOTP authentication component">
         
         
 
@@ -368,6 +368,10 @@ $totp = $container-&gt;get(Totp::class);</code></pre>
 <td>Whether a submission matches, checking <code>$window</code> steps either side of now.</td>
 </tr>
 <tr>
+<td><code>findTimeStep(string $secret, string $code, int $window = 1): ?int</code></td>
+<td>The time step that a submission matches, or <code>null</code>. Use it to reject a code that was already used.</td>
+</tr>
+<tr>
 <td><code>generateRecoveryCodes(int $count = 8, int $length = 10, string $separator = '-'): array</code></td>
 <td>Single-use fallback codes in plain text.</td>
 </tr>
@@ -411,15 +415,20 @@ trait TotpTrait
     #[ORM\Column(name: 'totp_method', type: 'string', length: 16, options: ['default' =&gt; 'app'])]
     protected string $totpMethod = self::TOTP_METHOD_APP;
 
+    /** The time step of the last accepted code */
+    #[ORM\Column(name: 'totp_last_step', type: 'integer', nullable: true)]
+    protected ?int $totpLastStep = null;
+
     /** @var array&lt;int, string&gt;|null */
     #[ORM\Column(name: 'totp_recovery_codes', type: 'json', nullable: true)]
     protected ?array $totpRecoveryCodes = null;
 
     public function enableTotp(string $secret, string $method = self::TOTP_METHOD_APP): self
     {
-        $this-&gt;totpSecret  = $secret;
-        $this-&gt;totpEnabled = true;
-        $this-&gt;totpMethod  = $method;
+        $this-&gt;totpSecret   = $secret;
+        $this-&gt;totpEnabled  = true;
+        $this-&gt;totpMethod   = $method;
+        $this-&gt;totpLastStep = null;
 
         return $this;
     }
@@ -429,6 +438,7 @@ trait TotpTrait
         $this-&gt;totpSecret        = null;
         $this-&gt;totpEnabled       = false;
         $this-&gt;totpMethod        = self::TOTP_METHOD_APP;
+        $this-&gt;totpLastStep      = null;
         $this-&gt;totpRecoveryCodes = null;
 
         return $this;
@@ -452,6 +462,20 @@ trait TotpTrait
     public function usesTotpDelivery(): bool
     {
         return $this-&gt;totpMethod !== self::TOTP_METHOD_APP;
+    }
+
+    /**
+     * Return false when the code from this time step, or from a later one, was already used.
+     */
+    public function acceptTotpStep(int $step): bool
+    {
+        if ($this-&gt;totpLastStep !== null &amp;&amp; $step &lt;= $this-&gt;totpLastStep) {
+            return false;
+        }
+
+        $this-&gt;totpLastStep = $step;
+
+        return true;
     }
 
     /**
@@ -493,12 +517,16 @@ trait TotpTrait
 <td><code>app</code>, <code>email</code> or <code>sms</code>, so the application knows how to deliver a code.</td>
 </tr>
 <tr>
+<td><code>totp_last_step</code></td>
+<td>The time step of the last accepted code, so that a code works only once.</td>
+</tr>
+<tr>
 <td><code>totp_recovery_codes</code></td>
 <td>Hashes of the codes not yet used.</td>
 </tr>
 </tbody>
 </table></div>
-<p>With no recovery codes, <code>totp_secret</code> and <code>totp_enabled</code> are the only columns you need.</p>
+<p>With no recovery codes, <code>totp_secret</code>, <code>totp_enabled</code> and <code>totp_last_step</code> are the only columns you need.</p>
 <p>This trait is a strict subset of the one on <a href="../email/">Email</a> and <a href="../sms/">SMS</a>. Adding a delivery method later means adding members to it, never changing the ones above.</p>
 <pre class="highlight"><code class="language-php">#[ORM\Entity]
 class User
@@ -507,37 +535,54 @@ class User
 }</code></pre>
 <p>The <code>totp_*</code> columns carry defaults so the <code>ALTER TABLE</code> succeeds on a populated table.
 Then generate a migration:</p>
-<pre class="highlight"><code class="language-shell">php bin/doctrine migrations:diff</code></pre>
+<pre class="highlight"><code class="language-shell">php ./vendor/bin/doctrine-migrations diff</code></pre>
 <blockquote>
 <p>The method constants live on the trait, and PHP requires reading them through the class that uses it - <code>User::TOTP_METHOD_APP</code>, not <code>TotpTrait::TOTP_METHOD_APP</code>.</p>
 </blockquote>
 <h2 id="enrolling-a-user">Enrolling a user</h2>
 <p>An authenticator app enrols by scanning a QR code:</p>
-<pre class="highlight"><code class="language-php">$secret = $totp-&gt;generateSecretBase32();
-$uri    = $totp-&gt;getProvisioningUri($user-&gt;getIdentity(), 'Your App', $secret);
+<pre class="highlight"><code class="language-php">$secret = $totp-&gt;generateSecretBase32(32);
+$uri    = $totp-&gt;getProvisioningUri('Your App:' . $user-&gt;getIdentity(), 'Your App', $secret);
 $svg    = $totp-&gt;generateInlineSvgQr($uri);</code></pre>
-<p><code>generateInlineSvgQr()</code> returns SVG markup, so the template embeds it directly - there is no image file to write or serve.</p>
+<p><code>generateInlineSvgQr()</code> returns SVG markup, so the template embeds it directly - there is no image file to write or serve.
+The image has no margin. Put it on a white background with white space on all sides, or some cameras cannot read it.</p>
+<p>Pass 32 to <code>generateSecretBase32()</code>. Each Base32 character holds 5 bits, so 32 characters give the 160 bits that RFC 4226 recommends.
+The default of 16 characters gives only 80 bits, which is less than the minimum of 128 bits in that RFC. Existing secrets continue to work.</p>
 <p>Hold <code>$secret</code> in the session, not in the database, until the user has typed a code from their app.
 Otherwise a QR code that was never scanned successfully leaves the user with a factor they cannot satisfy.</p>
-<pre class="highlight"><code class="language-php">if (! $totp-&gt;verifyCode($secret, $submittedCode)) {
+<pre class="highlight"><code class="language-php">$step = $totp-&gt;findTimeStep($secret, $submittedCode);
+
+if ($step === null) {
     return $this-&gt;error('That code is not correct. Check the time on your phone and try again.');
 }
 
 $user-&gt;enableTotp($secret);
+$user-&gt;acceptTotpStep($step);
 $entityManager-&gt;flush();</code></pre>
 <p><code>enableTotp()</code> defaults to <code>TOTP_METHOD_APP</code>, so no method argument is needed here.</p>
 <h2 id="verifying-a-code">Verifying a code</h2>
 <p>At sign-in, a code from an authenticator app is verified with the default window, which accepts the previous, current and next time step - about ninety seconds with a 30-second <code>period</code>, enough to absorb a phone's clock drift:</p>
-<pre class="highlight"><code class="language-php">if (! $totp-&gt;verifyCode((string) $user-&gt;getTotpSecret(), $submittedCode)) {
+<pre class="highlight"><code class="language-php">$secret = $user-&gt;getTotpSecret();
+$step   = $secret === null ? null : $totp-&gt;findTimeStep($secret, $submittedCode);
+
+if ($step === null || ! $user-&gt;acceptTotpStep($step)) {
     return $this-&gt;error('That code is not correct.');
-}</code></pre>
+}
+
+$entityManager-&gt;flush();</code></pre>
+<p><code>findTimeStep()</code> does the same check as <code>verifyCode()</code>, but it returns the time step that the code belongs to.
+<code>acceptTotpStep()</code> stores this step and refuses a step that is not later than the stored one, so a code works only once.
+Two requests at the same time can both read the old step. Lock the user row, or use an optimistic lock, if you must prevent this.</p>
 <p>There is nothing to send first, so an app user is asked for a code straight away. <code>usesTotpDelivery()</code> returns <code>false</code> for this method, which is how a sign-in flow that also offers a delivery method tells the two apart.</p>
-<p>Nothing else is required: the secret stays put, and there is no attempt counter or resend cooldown to maintain. Those exist only for delivered codes, and <a href="../../methods/">Methods</a> explains why.</p>
+<p>The secret stays put, and there is no resend cooldown to maintain. That exists only for delivered codes, and <a href="../../methods/">Methods</a> explains why.</p>
+<blockquote>
+<p><strong>Limit the attempts.</strong> A six-digit code has only a million combinations, and the default window accepts three codes at a time. Without a limit, an attacker who knows the password can guess a code. Rate limit this route for each user, and for recovery codes also.</p>
+</blockquote>
 <h2 id="recovery-codes">Recovery codes</h2>
 <p>If a user loses the device holding the secret, a recovery code is the only way back in.</p>
 <p>Generate the codes once, show them once, and store only their hashes:</p>
 <pre class="highlight"><code class="language-php">$codes = $totp-&gt;generateRecoveryCodes();
-// ['A2C4E-6GH8J', 'K3M5P-7QR9S', ...]
+// ['A2C4E-6GH7J', 'K3M5P-7QR2S', ...]
 
 $user-&gt;setTotpRecoveryCodes($totp-&gt;hashRecoveryCodes($codes));
 $entityManager-&gt;flush();
@@ -552,6 +597,8 @@ if (! $totp-&gt;validateRecoveryCode($submittedCode, $hashedCodes)) {
 
 $user-&gt;setTotpRecoveryCodes($hashedCodes);
 $entityManager-&gt;flush();</code></pre>
+<p>The input can have lowercase letters and outer spaces, but it must contain the separator.
+Rate limit this check in the same way as the check of a code. Each attempt is compared with every stored hash.</p>
 <h2 id="other-methods">Other methods</h2>
 <p><a href="../email/">Email</a> and <a href="../sms/">SMS</a> cover the two delivery methods. <a href="../../methods/">Methods</a> compares all three.</p>
 
