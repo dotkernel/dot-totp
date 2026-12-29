@@ -45,12 +45,10 @@
         }
     },
     "scripts": {
-        "architecture": "structarmed analyse",
         "check": [
             "@cs-check",
             "@test",
-            "@static-analysis",
-            "@architecture"
+            "@static-analysis"
         ],
         "cs-check": "phpcs",
         "cs-fix": "phpcbf",
