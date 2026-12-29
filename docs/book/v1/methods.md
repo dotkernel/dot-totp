@@ -28,6 +28,9 @@ Three measures pay for that, and none of them is optional.
 
 ## Security notes
 
+- Limit the attempts for all three methods, not only for delivered codes. RFC 4226 recommends it in section 7.3.
+- Accept each code only once. A delivered code needs a secret rotation, and an app code needs [`findTimeStep()`](usage/app.md#verifying-a-code).
+- Refuse a user without a secret. `verifyCode()` returns `false` for an empty secret, and `getCode()` throws an exception.
 - Never log a code, a secret or a provisioning URI - the URI carries the secret in its query string.
 - Keep the secret out of the database until an app user has confirmed a code derived from it.
 - Send only to an address or phone number the user has already verified.

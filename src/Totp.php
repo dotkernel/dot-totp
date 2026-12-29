@@ -8,13 +8,17 @@ use Endroid\QrCode\Encoding\Encoding;
 use Endroid\QrCode\ErrorCorrectionLevel;
 use Endroid\QrCode\QrCode;
 use Endroid\QrCode\Writer\SvgWriter;
+use InvalidArgumentException;
 use Random\RandomException;
 
 use function array_map;
 use function array_values;
 use function chr;
+use function hash;
 use function hash_equals;
 use function hash_hmac;
+use function hash_hmac_algos;
+use function in_array;
 use function intdiv;
 use function ord;
 use function pack;
@@ -27,11 +31,11 @@ use function sprintf;
 use function str_pad;
 use function strlen;
 use function strpos;
+use function strtolower;
 use function strtoupper;
 use function substr;
 use function time;
 use function trim;
-use function unpack;
 
 use const PASSWORD_DEFAULT;
 use const STR_PAD_LEFT;
@@ -40,11 +44,25 @@ class Totp
 {
     public const string BASE32_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
+    private const int MIN_DIGEST_BYTES = 20;
+
     public function __construct(
         protected int $period = 30,
         protected int $digits = 6,
         protected string $algorithm = 'sha1'
     ) {
+        if ($period < 1) {
+            throw new InvalidArgumentException(sprintf('The period must be 1 or more, %d given.', $period));
+        }
+        if ($digits < 1) {
+            throw new InvalidArgumentException(sprintf('The number of digits must be 1 or more, %d given.', $digits));
+        }
+        if (
+            ! in_array(strtolower($algorithm), hash_hmac_algos(), true)
+            || strlen(hash($algorithm, '', true)) < self::MIN_DIGEST_BYTES
+        ) {
+            throw new InvalidArgumentException(sprintf('The algorithm "%s" is not supported.', $algorithm));
+        }
     }
 
     /**
@@ -52,6 +70,10 @@ class Totp
      */
     public function generateSecretBase32(int $length = 16): string
     {
+        if ($length < 1) {
+            throw new InvalidArgumentException(sprintf('The secret length must be 1 or more, %d given.', $length));
+        }
+
         $secret = '';
         for ($i = 0; $i < $length; $i++) {
             $secret .= self::BASE32_CHARS[random_int(0, 31)];
@@ -68,10 +90,17 @@ class Totp
         $counter   = intdiv($timestamp, $this->period);
         $secretKey = $this->base32Decode($secret);
 
+        if ($secretKey === '') {
+            throw new InvalidArgumentException('The secret does not contain a usable Base32 value.');
+        }
+
         $binaryCounter = pack('N*', 0) . pack('N*', $counter);
         $hash          = hash_hmac($this->algorithm, $binaryCounter, $secretKey, true);
         $offset        = ord(substr($hash, -1)) & 0x0F;
-        $truncatedHash = unpack('N', substr($hash, $offset, 4))[1] & 0x7FFFFFFF;
+        $truncatedHash = ((ord($hash[$offset]) & 0x7F) << 24)
+            | (ord($hash[$offset + 1]) << 16)
+            | (ord($hash[$offset + 2]) << 8)
+            | ord($hash[$offset + 3]);
 
         $code = $truncatedHash % (10 ** $this->digits);
 
@@ -83,18 +112,29 @@ class Totp
      */
     public function verifyCode(string $secret, string $code, int $window = 1): bool
     {
-        $now  = time();
-        $code = trim($code);
+        return $this->findTimeStep($secret, $code, $window) !== null;
+    }
 
-        // Check current time period plus/minus window
-        for ($i = -$window; $i <= $window; $i++) {
-            $timestamp = $now + ($i * $this->period);
-            if (hash_equals($this->getCode($secret, $timestamp), $code)) {
-                return true;
+    /**
+     * Return the time step that the code matches, or null when the code is not valid.
+     * Store the step and reject a step that is not greater, so that a code works only once.
+     */
+    public function findTimeStep(string $secret, string $code, int $window = 1): ?int
+    {
+        if ($this->base32Decode($secret) === '') {
+            return null;
+        }
+
+        $currentStep = intdiv(time(), $this->period);
+        $code        = trim($code);
+
+        for ($step = $currentStep - $window; $step <= $currentStep + $window; $step++) {
+            if (hash_equals($this->getCode($secret, $step * $this->period), $code)) {
+                return $step;
             }
         }
 
-        return false;
+        return null;
     }
 
     /**
@@ -111,7 +151,7 @@ class Totp
         return sprintf(
             'otpauth://totp/%s?secret=%s&issuer=%s&period=%d&digits=%d&algorithm=%s',
             $label,
-            $secret,
+            $this->normalizeSecret($secret),
             $issuerEncoded,
             $this->period,
             $this->digits,
@@ -133,8 +173,15 @@ class Totp
             margin: 0
         );
 
-        $result = $writer->write($qrCode);
+        $result = $writer->write($qrCode, options: [
+            SvgWriter::WRITER_OPTION_EXCLUDE_XML_DECLARATION => true,
+        ]);
         return $result->getString();
+    }
+
+    private function normalizeSecret(string $secret): string
+    {
+        return preg_replace('/[^A-Z2-7]/', '', strtoupper($secret)) ?? '';
     }
 
     /**
@@ -142,8 +189,7 @@ class Totp
      */
     private function base32Decode(string $secret): string
     {
-        $secret = strtoupper($secret);
-        $secret = preg_replace('/[^A-Z2-7]/', '', $secret) ?? '';
+        $secret = $this->normalizeSecret($secret);
 
         $bits     = '';
         $value    = 0;
@@ -168,10 +214,15 @@ class Totp
     }
 
     /**
+     * @return list<string>
      * @throws RandomException
      */
     public function generateRecoveryCodes(int $count = 8, int $length = 10, string $separator = '-'): array
     {
+        if ($length < 1) {
+            throw new InvalidArgumentException(sprintf('The code length must be 1 or more, %d given.', $length));
+        }
+
         $codes = [];
 
         for ($i = 0; $i < $count; $i++) {
@@ -188,15 +239,27 @@ class Totp
         return $codes;
     }
 
+    /**
+     * @param array<string> $codes
+     * @return array<string>
+     */
     public function hashRecoveryCodes(array $codes): array
     {
         return array_map(static fn($code) => password_hash($code, PASSWORD_DEFAULT), $codes);
     }
 
+    /**
+     * @param array<string> $hashedCodes
+     */
     public function validateRecoveryCode(string $inputCode, array &$hashedCodes): bool
     {
+        $normalizedCode = strtoupper(trim($inputCode));
+
         foreach ($hashedCodes as $index => $hash) {
-            if (password_verify($inputCode, $hash)) {
+            if (
+                password_verify($inputCode, $hash)
+                || ($normalizedCode !== $inputCode && password_verify($normalizedCode, $hash))
+            ) {
                 unset($hashedCodes[$index]);
                 $hashedCodes = array_values($hashedCodes);
                 return true;

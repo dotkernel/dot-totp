@@ -10,5 +10,5 @@ The `totp_*` columns carry defaults so the `ALTER TABLE` succeeds on a populated
 Then generate a migration:
 
 ```shell
-php bin/doctrine migrations:diff
+php ./vendor/bin/doctrine-migrations diff
 ```

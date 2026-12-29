@@ -31,15 +31,20 @@ trait TotpTrait
     #[ORM\Column(name: 'totp_attempts', type: 'smallint', options: ['default' => 0])]
     protected int $totpAttempts = 0;
 
+    /** The time step of the last accepted code */
+    #[ORM\Column(name: 'totp_last_step', type: 'integer', nullable: true)]
+    protected ?int $totpLastStep = null;
+
     /** @var array<int, string>|null */
     #[ORM\Column(name: 'totp_recovery_codes', type: 'json', nullable: true)]
     protected ?array $totpRecoveryCodes = null;
 
     public function enableTotp(string $secret, string $method = self::TOTP_METHOD_APP): self
     {
-        $this->totpSecret  = $secret;
-        $this->totpEnabled = true;
-        $this->totpMethod  = $method;
+        $this->totpSecret   = $secret;
+        $this->totpEnabled  = true;
+        $this->totpMethod   = $method;
+        $this->totpLastStep = null;
 
         return $this;
     }
@@ -51,6 +56,7 @@ trait TotpTrait
         $this->totpMethod        = self::TOTP_METHOD_APP;
         $this->totpCodeSentAt    = null;
         $this->totpAttempts      = 0;
+        $this->totpLastStep      = null;
         $this->totpRecoveryCodes = null;
 
         return $this;
@@ -68,7 +74,8 @@ trait TotpTrait
 
     public function rotateTotpSecret(string $secret): self
     {
-        $this->totpSecret = $secret;
+        $this->totpSecret   = $secret;
+        $this->totpLastStep = null;
 
         return $this;
     }
@@ -117,6 +124,20 @@ trait TotpTrait
     public function hasTotpAttemptsLeft(int $maxAttempts): bool
     {
         return $this->totpAttempts < $maxAttempts;
+    }
+
+    /**
+     * Return false when the code from this time step, or from a later one, was already used.
+     */
+    public function acceptTotpStep(int $step): bool
+    {
+        if ($this->totpLastStep !== null && $step <= $this->totpLastStep) {
+            return false;
+        }
+
+        $this->totpLastStep = $step;
+
+        return true;
     }
 
     /**
